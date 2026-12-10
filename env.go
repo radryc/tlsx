@@ -38,6 +38,10 @@ type EnvConfig struct {
 	RequireClientCert bool
 	AllowedSPIFFEIDs  []string
 	ExpectedSPIFFEIDs []string
+	// PQC is the post-quantum key-exchange policy: off, preferred (default),
+	// or required. It is propagated into ServerConfig/ClientConfig and applied
+	// by NewServerTLSConfig/NewClientTLSConfig.
+	PQC string
 }
 
 // LoadEnv reads STRATA_TLS_* variables.
@@ -48,6 +52,7 @@ type EnvConfig struct {
 //	STRATA_TLS_REQUIRE_CLIENT_CERT=true|false
 //	STRATA_TLS_ALLOWED_SPIFFE_IDS=spiffe://...,spiffe://...
 //	STRATA_TLS_EXPECTED_SPIFFE_IDS=spiffe://...
+//	STRATA_TLS_PQC=off|preferred|required
 func LoadEnv() (EnvConfig, error) {
 	cfg := EnvConfig{
 		Mode:       Mode(strings.ToLower(strings.TrimSpace(os.Getenv("STRATA_TLS_MODE")))),
@@ -59,6 +64,16 @@ func LoadEnv() (EnvConfig, error) {
 	if cfg.Mode == "" {
 		cfg.Mode = ModeOff
 	}
+	pqc := strings.ToLower(strings.TrimSpace(os.Getenv("STRATA_TLS_PQC")))
+	if pqc == "" {
+		pqc = "preferred"
+	}
+	switch pqc {
+	case "off", "preferred", "required":
+	default:
+		return EnvConfig{}, fmt.Errorf("tlsx: invalid STRATA_TLS_PQC %q (want off, preferred or required)", pqc)
+	}
+	cfg.PQC = pqc
 	switch cfg.Mode {
 	case ModeOff, ModeOptional, ModeRequired:
 	default:
@@ -83,6 +98,7 @@ func (c EnvConfig) ServerConfig() ServerConfig {
 		CAFile:            c.CAFile,
 		RequireClientCert: c.RequireClientCert,
 		AllowedSPIFFEIDs:  c.AllowedSPIFFEIDs,
+		PQC:               c.PQC,
 	}
 }
 
@@ -94,6 +110,7 @@ func (c EnvConfig) ClientConfig() ClientConfig {
 		CAFile:            c.CAFile,
 		ServerName:        c.ServerName,
 		ExpectedSPIFFEIDs: c.ExpectedSPIFFEIDs,
+		PQC:               c.PQC,
 	}
 }
 
