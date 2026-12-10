@@ -74,3 +74,33 @@ func TestLoadEnvInvalidRequireClient(t *testing.T) {
 		t.Fatal("expected invalid boolean error")
 	}
 }
+
+func TestLoadEnvPQC(t *testing.T) {
+	t.Setenv("STRATA_TLS_PQC", "")
+	cfg, err := LoadEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PQC != "preferred" {
+		t.Fatalf("default PQC = %q, want preferred", cfg.PQC)
+	}
+	if cfg.ServerConfig().PQC != "preferred" || cfg.ClientConfig().PQC != "preferred" {
+		t.Fatalf("PQC not propagated: server=%q client=%q", cfg.ServerConfig().PQC, cfg.ClientConfig().PQC)
+	}
+
+	t.Setenv("STRATA_TLS_PQC", "required")
+	cfg, err = LoadEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.PQC != "required" {
+		t.Fatalf("PQC = %q, want required", cfg.PQC)
+	}
+}
+
+func TestLoadEnvInvalidPQC(t *testing.T) {
+	t.Setenv("STRATA_TLS_PQC", "quantum-ish")
+	if _, err := LoadEnv(); err == nil {
+		t.Fatal("expected invalid STRATA_TLS_PQC error")
+	}
+}

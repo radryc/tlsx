@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -31,6 +32,9 @@ type ServerConfig struct {
 	// AllowedSPIFFEIDs is an optional allowlist of SPIFFE URI SANs. When non-empty,
 	// at least one URI SAN on the verified peer certificate must match.
 	AllowedSPIFFEIDs []string
+	// PQC is the post-quantum key-exchange policy: off, preferred, or required.
+	// Empty preserves the pre-PQC behavior (no curve override).
+	PQC string
 }
 
 // ClientConfig configures a TLS or mTLS client.
@@ -49,6 +53,9 @@ type ClientConfig struct {
 	// ExpectedSPIFFEIDs is an optional allowlist of SPIFFE URI SANs. When non-empty,
 	// at least one URI SAN on the verified server certificate must match.
 	ExpectedSPIFFEIDs []string
+	// PQC is the post-quantum key-exchange policy: off, preferred, or required.
+	// Empty preserves the pre-PQC behavior (no curve override).
+	PQC string
 }
 
 // certReloader hot-reloads a TLS keypair from disk whenever the certificate or
@@ -228,7 +235,7 @@ func NewServerTLSConfig(cfg ServerConfig) (*tls.Config, error) {
 		tlsCfg.VerifyPeerCertificate = VerifyPeerSPIFFE(cfg.AllowedSPIFFEIDs)
 	}
 
-	return tlsCfg, nil
+	return applyPQC(tlsCfg, cfg.PQC)
 }
 
 // NewClientTLSConfig builds a *tls.Config for a TLS or mTLS client with
@@ -264,7 +271,38 @@ func NewClientTLSConfig(cfg ClientConfig) (*tls.Config, error) {
 		tlsCfg.VerifyPeerCertificate = VerifyPeerSPIFFE(cfg.ExpectedSPIFFEIDs)
 	}
 
-	return tlsCfg, nil
+	return applyPQC(tlsCfg, cfg.PQC)
+}
+
+// applyPQC raises the TLS version and curve preferences to the requested
+// post-quantum policy. It is a no-op for "" and "off", preserving the historic
+// API behaviour for callers that do not use the STRATA_TLS_* env contract.
+func applyPQC(cfg *tls.Config, policy string) (*tls.Config, error) {
+	policy = strings.ToLower(strings.TrimSpace(policy))
+	if policy == "" || policy == "off" {
+		return cfg, nil
+	}
+	if cfg == nil {
+		cfg = &tls.Config{}
+	}
+	cfg.MinVersion = tls.VersionTLS13
+	switch policy {
+	case "required":
+		cfg.CurvePreferences = []tls.CurveID{
+			tls.X25519MLKEM768,
+			tls.SecP256r1MLKEM768,
+		}
+	case "preferred":
+		cfg.CurvePreferences = []tls.CurveID{
+			tls.X25519MLKEM768,
+			tls.SecP256r1MLKEM768,
+			tls.X25519,
+			tls.CurveP256,
+		}
+	default:
+		return nil, fmt.Errorf("tlsx: invalid PQC policy %q (want off, preferred or required)", policy)
+	}
+	return cfg, nil
 }
 
 // ServerCredentials returns gRPC TransportCredentials configured from ServerConfig.
