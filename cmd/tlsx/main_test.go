@@ -63,7 +63,7 @@ func TestDefaultServices(t *testing.T) {
 		}
 		seen[svc.Name] = true
 	}
-	for _, want := range []string{"monofs-server", "guardiand", "doctor-query", "lb-edge", "agent"} {
+	for _, want := range []string{"monofs-server", "guardiand", "doctor-query", "lb-edge", "agent", "atlasd", "atlas-agent", "atlas-gateway", "kestrel"} {
 		if !seen[want] {
 			t.Fatalf("defaultServices missing %q", want)
 		}
@@ -138,6 +138,9 @@ func TestWriteEnvFiles(t *testing.T) {
 	if !strings.Contains(body, "STRATA_TLS_MONOFS_SERVER_MODE=required") {
 		t.Fatalf("env file missing monofs-server mode:\n%s", body)
 	}
+	if !strings.Contains(body, "STRATA_TLS_MONOFS_SERVER_PQC=preferred") {
+		t.Fatalf("env file missing monofs-server PQC:\n%s", body)
+	}
 	if !strings.Contains(body, "STRATA_TLS_DOCTOR_QUERY_CERT_FILE=") {
 		t.Fatalf("env file missing doctor-query cert:\n%s", body)
 	}
@@ -182,12 +185,12 @@ func TestRunGenVerifyEnvList(t *testing.T) {
 	}
 
 	out, err = captureStdout(t, func() error {
-		return runEnv([]string{"--dir", dir, "--service", "monofs-server", "--mode", "optional"})
+		return runEnv([]string{"--dir", dir, "--service", "monofs-server", "--mode", "optional", "--pqc", "required"})
 	})
 	if err != nil {
 		t.Fatalf("runEnv: %v", err)
 	}
-	if !strings.Contains(out, "STRATA_TLS_MODE=optional") || !strings.Contains(out, "STRATA_TLS_ALLOWED_SPIFFE_IDS=") {
+	if !strings.Contains(out, "STRATA_TLS_MODE=optional") || !strings.Contains(out, "STRATA_TLS_PQC=required") || !strings.Contains(out, "STRATA_TLS_ALLOWED_SPIFFE_IDS=") {
 		t.Fatalf("runEnv output = %q", out)
 	}
 
@@ -214,5 +217,10 @@ func TestRunErrors(t *testing.T) {
 		return runEnv([]string{"--dir", generateDir, "--service", "nope"})
 	}); err == nil {
 		t.Fatal("runEnv accepted an unknown service")
+	}
+	if _, err := captureStdout(t, func() error {
+		return runEnv([]string{"--dir", generateDir, "--service", "monofs-server", "--pqc", "invalid"})
+	}); err == nil {
+		t.Fatal("runEnv accepted an invalid --pqc")
 	}
 }

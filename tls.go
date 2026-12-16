@@ -291,11 +291,13 @@ func applyPQC(cfg *tls.Config, policy string) (*tls.Config, error) {
 		cfg.CurvePreferences = []tls.CurveID{
 			tls.X25519MLKEM768,
 			tls.SecP256r1MLKEM768,
+			tls.SecP384r1MLKEM1024,
 		}
 	case "preferred":
 		cfg.CurvePreferences = []tls.CurveID{
 			tls.X25519MLKEM768,
 			tls.SecP256r1MLKEM768,
+			tls.SecP384r1MLKEM1024,
 			tls.X25519,
 			tls.CurveP256,
 		}
@@ -303,6 +305,28 @@ func applyPQC(cfg *tls.Config, policy string) (*tls.Config, error) {
 		return nil, fmt.Errorf("tlsx: invalid PQC policy %q (want off, preferred or required)", policy)
 	}
 	return cfg, nil
+}
+
+// ApplyPQC applies the requested post-quantum key-exchange policy ("off",
+// "preferred", or "required") to cfg.
+func ApplyPQC(cfg *tls.Config, policy string) (*tls.Config, error) {
+	return applyPQC(cfg, policy)
+}
+
+// IsPQCurve reports whether id is a hybrid post-quantum ML-KEM key-exchange group.
+func IsPQCurve(id tls.CurveID) bool {
+	switch id {
+	case tls.X25519MLKEM768, tls.SecP256r1MLKEM768, tls.SecP384r1MLKEM1024:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsPQNegotiated reports whether a completed TLS handshake negotiated TLS 1.3
+// with a hybrid post-quantum ML-KEM key-exchange group.
+func IsPQNegotiated(state tls.ConnectionState) bool {
+	return state.Version >= tls.VersionTLS13 && IsPQCurve(state.CurveID)
 }
 
 // ServerCredentials returns gRPC TransportCredentials configured from ServerConfig.
