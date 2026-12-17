@@ -60,7 +60,7 @@ func usage() {
   tlsx install   [--dir .tls] [--kubeconfig PATH] [--context NAME]
                  [--namespace-override NS] [--dry-run]
   tlsx verify    [--dir .tls]
-  tlsx env       --dir .tls --service NAME [--mode required]
+  tlsx env       --dir .tls --service NAME [--mode required] [--pqc preferred]
   tlsx list
 
 Typical local flow:
@@ -190,8 +190,15 @@ func runEnv(args []string) error {
 	dir := fs.String("dir", ".tls", "certificate directory")
 	service := fs.String("service", "", "service name (required)")
 	mode := fs.String("mode", "required", "STRATA_TLS_MODE value")
+	pqc := fs.String("pqc", "preferred", "STRATA_TLS_PQC value (off, preferred, required)")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	pqcPolicy := strings.ToLower(strings.TrimSpace(*pqc))
+	switch pqcPolicy {
+	case "off", "preferred", "required":
+	default:
+		return fmt.Errorf("invalid --pqc %q (want off, preferred or required)", *pqc)
 	}
 	if *service == "" {
 		return errors.New("--service is required")
@@ -209,6 +216,7 @@ func runEnv(args []string) error {
 		return err
 	}
 	fmt.Printf("STRATA_TLS_MODE=%s\n", *mode)
+	fmt.Printf("STRATA_TLS_PQC=%s\n", pqcPolicy)
 	fmt.Printf("STRATA_TLS_CERT_FILE=%s\n", abs)
 	fmt.Printf("STRATA_TLS_KEY_FILE=%s\n", absKey(svc.KeyFile))
 	fmt.Printf("STRATA_TLS_CA_FILE=%s\n", absCA(svc.CAFile))
@@ -249,6 +257,10 @@ func defaultServices() []pki.Service {
 		{Name: "lb-registry", Namespace: "lb-edge"},
 		{Name: "lb-edge", Namespace: "lb-edge"},
 		{Name: "agent", Namespace: "agent"},
+		{Name: "atlasd", Namespace: "strata"},
+		{Name: "atlas-agent", Namespace: "strata"},
+		{Name: "atlas-gateway", Namespace: "strata"},
+		{Name: "kestrel", Namespace: "strata"},
 	}
 }
 
@@ -274,6 +286,7 @@ func writeEnvFiles(bundle *pki.Bundle) error {
 		svc := bundle.Services[name]
 		fmt.Fprintf(&all, "# %s (%s)\n", name, svc.Namespace)
 		fmt.Fprintf(&all, "%s_MODE=required\n", envKey(name))
+		fmt.Fprintf(&all, "%s_PQC=preferred\n", envKey(name))
 		fmt.Fprintf(&all, "%s_CERT_FILE=%s\n", envKey(name), svc.CertFile)
 		fmt.Fprintf(&all, "%s_KEY_FILE=%s\n", envKey(name), svc.KeyFile)
 		fmt.Fprintf(&all, "%s_CA_FILE=%s\n", envKey(name), svc.CAFile)

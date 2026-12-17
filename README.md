@@ -5,10 +5,8 @@ Shared TLS/mTLS toolkit for Strata services.
 It has two parts:
 
 1. **Go package** (`github.com/radryc/tlsx`) — hot-reloading TLS configs, SPIFFE URI
-   SAN verification, and gRPC transport credentials. `tlsx` is the TLS
-   implementation used by MonoFS, Guardian, Doctor, LB, and KVS. The agent's
-   Python backend (`agent/backend/app/security/tls.py`) implements the same
-   `STRATA_TLS_*` mode and certificate-file contract for its own listener.
+   SAN verification, **post-quantum hybrid ML-KEM TLS 1.3 key exchange** (`X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024`), and gRPC transport credentials. `tlsx` is the TLS
+   implementation used by MonoFS, Guardian, Doctor, LB, and KVS. Atlas (`atlas/internal/tlsconfig`), Kestrel (`kestrel/internal/tlsconfig`), and the Agent's Python backend (`agent/backend/app/security/tls.py`) implement the same `STRATA_TLS_*` + `STRATA_TLS_PQC` contract.
 2. **`tlsx` CLI** — generates a local CA + one certificate per service and
    installs them as Kubernetes Secrets. This is the "make it work locally" path;
    production PKI can be delivered by cert-manager, Vault, or SPIFFE and mounted
@@ -28,6 +26,17 @@ All services read the same variables:
 | `STRATA_TLS_REQUIRE_CLIENT_CERT` | `true` | mTLS on servers |
 | `STRATA_TLS_ALLOWED_SPIFFE_IDS` | | server-side peer allowlist |
 | `STRATA_TLS_EXPECTED_SPIFFE_IDS` | | client-side server allowlist |
+| `STRATA_TLS_PQC` | `preferred` | `off`, `preferred`, `required` — enforces TLS 1.3 with `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024` |
+
+### Post-Quantum Key Exchange (`STRATA_TLS_PQC`)
+
+When `STRATA_TLS_MODE` is `optional` or `required`, `tlsx` enforces **TLS 1.3** and hybrid ML-KEM key exchange by default (`STRATA_TLS_PQC=preferred`):
+
+- `preferred` (default): orders `X25519MLKEM768`, `SecP256r1MLKEM768`, `SecP384r1MLKEM1024` ahead of classical `X25519` and `P-256`.
+- `required`: restricts key exchange exclusively to `X25519MLKEM768`, `SecP256r1MLKEM768`, and `SecP384r1MLKEM1024`, rejecting classical-only peers at handshake.
+- `off`: preserves classical TLS behavior without curve overrides.
+
+Callers can inspect negotiated sessions with `tlsx.IsPQCurve(state.CurveID)` and `tlsx.IsPQNegotiated(conn.ConnectionState())`, or apply the policy directly to an existing `*tls.Config` with `tlsx.ApplyPQC(cfg, policy)`.
 
 The agent's Python backend follows the same mode and certificate-file contract
 but defaults `STRATA_TLS_REQUIRE_CLIENT_CERT` to `false`, because its
@@ -53,7 +62,7 @@ go run ./cmd/tlsx install --dir .tls --kubeconfig ~/.kube/config
 #    optional: --context NAME --namespace-override NS --prefix PREFIX --dry-run
 
 # 4. Print env for a service (local docker-compose)
-go run ./cmd/tlsx env --dir .tls --service monofs-router
+go run ./cmd/tlsx env --dir .tls --service monofs-router --pqc required
 
 # 5. List the services in the default bundle
 go run ./cmd/tlsx list
